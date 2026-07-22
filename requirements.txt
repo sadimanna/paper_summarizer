@@ -1,0 +1,5 @@
+gradio>=4.0.0
+PyMuPDF
+requests
+pillow
+huggingface_hub
