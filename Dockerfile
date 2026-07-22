@@ -1,4 +1,5 @@
-FROM nvidia/cuda:12.2.2-devel-ubuntu22.04
+# FROM nvidia/cuda:12.2.2-devel-ubuntu22.04
+FROM ubuntu:22.04 AS builder
 
 # Avoid interactive prompts during apt install
 ENV DEBIAN_FRONTEND=noninteractive
@@ -20,7 +21,7 @@ RUN apt-get update && apt-get install -y \
 # Fix: Clone from ggml-org/llama.cpp with depth 1, and set explicit build parallelism (-j4)
 RUN git clone --depth 1 https://github.com/ggml-org/llama.cpp /opt/llama.cpp && \
     cd /opt/llama.cpp && \
-    cmake -B build -DGGML_CUDA=ON -DGGML_NATIVE=OFF && \
+    cmake -B build -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON && \
     cmake --build build --config Release -j2
 
 ENV PATH="/opt/llama.cpp/build/bin:${PATH}"
@@ -34,13 +35,13 @@ RUN pip3 install --no-cache-dir -r requirements.txt
 RUN mkdir -p /app/models/deepseek-ocr-2 /app/models/gemma-3
 
 # Download DeepSeek-OCR-2 GGUF + Multimodal Vision Projector
-RUN huggingface-cli download sabafallah/DeepSeek-OCR-2-GGUF \
+RUN hf download sabafallah/DeepSeek-OCR-2-GGUF \
   --include "deepseek-ocr-2-bf16.gguf" \
   --include "mmproj-deepseek-ocr-2-bf16.gguf" \
   --local-dir /app/models/deepseek-ocr-2
 
 # Download Gemma 3 4B-IT GGUF
-RUN huggingface-cli download unsloth/gemma-3-4b-it-GGUF \
+RUN hf download unsloth/gemma-3-4b-it-GGUF \
   --include "*Q8_0.gguf" \
   --local-dir /app/models/gemma-3
 

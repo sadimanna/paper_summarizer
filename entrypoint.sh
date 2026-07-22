@@ -11,7 +11,7 @@ llama-server \
   --port 8080 \
   --temp 0 \
   -c 4096 \
-  -ngl 99 &
+  -ngl 0 &
 
 echo "---------------------------------------------------"
 echo "Starting Gemma 3 4B-IT llama-server (Port 8081)..."
@@ -20,7 +20,7 @@ llama-server \
   -m /app/models/gemma-3/unsloth_gemma-3-4b-it-Q8_0.gguf \
   --port 8081 \
   -c 16384 \
-  -ngl 99 &
+  -ngl 0 &
 
 echo "Waiting for models to allocate VRAM..."
 sleep 15
