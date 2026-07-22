@@ -7,7 +7,7 @@ llama-server \
   -m /app/models/deepseek-ocr-2/deepseek-ocr-2-bf16.gguf \
   --mmproj /app/models/deepseek-ocr-2/mmproj-deepseek-ocr-2-bf16.gguf \
   --chat-template deepseek-ocr \
-  --no-jinja \
+  --no-jinja --timeout 600 \
   --port 8080 \
   --temp 0 \
   -c 4096 \
@@ -19,6 +19,7 @@ echo "---------------------------------------------------"
 llama-server \
   -m /app/models/gemma-3/gemma-3-4b-it-Q8_0.gguf \
   --port 8081 \
+  --timeout 600 \
   -c 16384 \
   -ngl 0 &
 
