@@ -17,7 +17,7 @@ echo "---------------------------------------------------"
 echo "Starting Gemma 3 4B-IT llama-server (Port 8081)..."
 echo "---------------------------------------------------"
 llama-server \
-  -m /app/models/gemma-3/unsloth_gemma-3-4b-it-Q8_0.gguf \
+  -m /app/models/gemma-3/gemma-3-4b-it-Q8_0.gguf \
   --port 8081 \
   -c 16384 \
   -ngl 0 &
