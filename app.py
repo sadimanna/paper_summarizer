@@ -44,8 +44,10 @@ def process_page_ocr(pil_img):
     }
     
     try:
-        response = requests.post(DEEPSEEK_OCR_URL, json=payload, timeout=120)
+        response = requests.post(DEEPSEEK_OCR_URL, json=payload, timeout=600)
         response.raise_for_status()
+        print(response.json())
+        # print(response.text)
         return response.json()["choices"][0]["message"]["content"]
     except Exception as e:
         return f"\n> **OCR Error for page:** {str(e)}\n"
@@ -101,7 +103,7 @@ RAW PAPER OCR MARKDOWN:
     }
 
     try:
-        response = requests.post(GEMMA3_SERVER_URL, json=payload, timeout=180)
+        response = requests.post(GEMMA3_SERVER_URL, json=payload, timeout=600)
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"]
     except Exception as e:
