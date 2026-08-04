@@ -79,6 +79,16 @@ def image_to_base64_data_uri(pil_img: Image.Image) -> str:
     return f"data:image/png;base64,{encoded}"
 
 
+def scale_grounding_box(box: tuple, img_w: int, img_h: int) -> tuple:
+    x1, y1, x2, y2 = (int(coord) for coord in box)
+    return (
+        x1 * img_w / 999,
+        y1 * img_h / 999,
+        x2 * img_w / 999,
+        y2 * img_h / 999,
+    )
+
+
 def parse_grounding(markdown: str) -> list[dict]:
     annotations = []
     for match in GROUNDING_HEADER_RE.finditer(markdown):
@@ -110,7 +120,8 @@ def draw_annotations(pil_img: Image.Image, annotations: list[dict]) -> Image.Ima
     for ann in annotations:
         color = LABEL_COLORS.get(ann["label"], DEFAULT_LABEL_COLOR)
         rgba = (*color, 255)
-        for (x1, y1, x2, y2) in ann["boxes"]:
+        for box in ann["boxes"]:
+            x1, y1, x2, y2 = scale_grounding_box(box, w, h)
             x1 = max(0, min(int(x1), w - 1))
             y1 = max(0, min(int(y1), h - 1))
             x2 = max(0, min(int(x2), w - 1))
@@ -119,7 +130,7 @@ def draw_annotations(pil_img: Image.Image, annotations: list[dict]) -> Image.Ima
                 continue
             draw.rectangle([x1, y1, x2, y2], outline=rgba, width=line_width)
 
-        (x1, y1, _x2, _y2) = ann["boxes"][0]
+        x1, y1, _x2, _y2 = scale_grounding_box(ann["boxes"][0], w, h)
         label = ann["label"]
         text_bbox = draw.textbbox((0, 0), label, font=font)
         text_w = text_bbox[2] - text_bbox[0]
