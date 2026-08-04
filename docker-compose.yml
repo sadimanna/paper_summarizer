@@ -6,10 +6,10 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ../models:/models:ro
+      - ./models:/models:ro
     command: >
-      -m /models/deepseek-ocr-2/deepseek-ocr-2-bf16.gguf
-      --mmproj /models/deepseek-ocr-2/mmproj-deepseek-ocr-2-bf16.gguf
+      -m /models/deepseek-ocr-2/deepseek-ocr-2-q8_0.gguf
+      --mmproj /models/deepseek-ocr-2/mmproj-deepseek-ocr-2-q8_0.gguf
       --chat-template deepseek-ocr
       --no-jinja
       --host 0.0.0.0
@@ -35,9 +35,9 @@ services:
     ports:
       - "8081:8080"
     volumes:
-      - ../models:/models:ro
+      - ./models:/models:ro
     command: >
-      -m /models/gemma/gemma-3-4b-it-Q8_0.gguf
+      -m /models/gemma/gemma-3-1b-it-Q8_0.gguf
       --host 0.0.0.0
       --port 8080
       -c 16384

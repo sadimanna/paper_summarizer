@@ -1,4 +1,4 @@
-# Paper Summarizer - Redesign (Separate llama.cpp Services)
+# Paper Summarizer (Separate llama.cpp Services)
 
 Redesign of the paper summarization application that runs **DeepSeek-OCR-2 GGUF** (OCR)
 and **Gemma 3/4 GGUF** (summarization) as two independent `llama-server` containers using
