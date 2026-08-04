@@ -1,0 +1,67 @@
+services:
+  deepseek:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    container_name: deepseek-ocr-2-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../models:/models:ro
+    command: >
+      -m /models/deepseek-ocr-2/deepseek-ocr-2-bf16.gguf
+      --mmproj /models/deepseek-ocr-2/mmproj-deepseek-ocr-2-bf16.gguf
+      --chat-template deepseek-ocr
+      --no-jinja
+      --host 0.0.0.0
+      --port 8080
+      -c 8192
+      -ngl 99
+      --temp 0
+      --no-warmup
+      --flash-attn off
+      --timeout 600
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  gemma:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    container_name: gemma-server
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    volumes:
+      - ../models:/models:ro
+    command: >
+      -m /models/gemma/gemma-3-4b-it-Q8_0.gguf
+      --host 0.0.0.0
+      --port 8080
+      -c 16384
+      -ngl 99
+      --temp 0.2
+      --timeout 600
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  app:
+    build:
+      context: .
+    container_name: paper-summarizer-app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      DEEPSEEK_OCR_BASE_URL: http://deepseek:8080
+      GEMMA_BASE_URL: http://gemma:8080
+    depends_on:
+      - deepseek
+      - gemma

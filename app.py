@@ -1,59 +1,90 @@
-import os
 import base64
 import io
-import fitz  # PyMuPDF
+import os
+
+import fitz
 import requests
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
-import gradio as gr
 
-DEEPSEEK_OCR_URL = "http://localhost:8080/v1/chat/completions"
-GEMMA3_SERVER_URL = "http://localhost:8081/v1/chat/completions"
+DEEPSEEK_OCR_BASE_URL = os.getenv("DEEPSEEK_OCR_BASE_URL", "http://deepseek:8080")
+GEMMA_BASE_URL = os.getenv("GEMMA_BASE_URL", "http://gemma:8080")
 
-def pdf_to_images(pdf_path):
-    """Extracts pages from PDF and converts them into PIL Images."""
-    doc = fitz.open(pdf_path)
+DEEPSEEK_OCR_URL = f"{DEEPSEEK_OCR_BASE_URL}/v1/chat/completions"
+GEMMA_SERVER_URL = f"{GEMMA_BASE_URL}/v1/chat/completions"
+
+OCR_MAX_TOKENS = int(os.getenv("OCR_MAX_TOKENS", "2048"))
+GEMMA_MAX_TOKENS = int(os.getenv("GEMMA_MAX_TOKENS", "4096"))
+OCR_TIMEOUT = int(os.getenv("OCR_TIMEOUT", "600"))
+GEMMA_TIMEOUT = int(os.getenv("GEMMA_TIMEOUT", "600"))
+PDF_DPI = int(os.getenv("PDF_DPI", "200"))
+
+app = FastAPI(title="Paper Summarizer", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def server_healthy(base_url: str) -> bool:
+    try:
+        response = requests.get(f"{base_url}/health", timeout=5)
+        return response.status_code == 200
+    except requests.RequestException:
+        return False
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "deepseek_ocr": server_healthy(DEEPSEEK_OCR_BASE_URL),
+        "gemma": server_healthy(GEMMA_BASE_URL),
+    }
+
+
+def pdf_to_images(pdf_bytes: bytes) -> list[Image.Image]:
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     images = []
     for page in doc:
-        pix = page.get_pixmap(dpi=200)
-        img = Image.open(io.BytesIO(pix.tobytes("png")))
-        images.append(img)
+        pix = page.get_pixmap(dpi=PDF_DPI)
+        images.append(Image.open(io.BytesIO(pix.tobytes("png"))))
+    doc.close()
     return images
 
-def image_to_base64(pil_img):
-    """Converts PIL image to base64 string."""
+
+def image_to_base64_data_uri(pil_img: Image.Image) -> str:
     buffered = io.BytesIO()
     pil_img.save(buffered, format="PNG")
-    img_str = base64.b64encode(buffered.getvalue()).decode("utf-8")
-    return f"data:image/png;base64,{img_str}"
+    encoded = base64.b64encode(buffered.getvalue()).decode("utf-8")
+    return f"data:image/png;base64,{encoded}"
 
-def process_page_ocr(pil_img):
-    """Sends page image to llama-server (DeepSeek-OCR-2)."""
-    b64_image = image_to_base64(pil_img)
+
+def process_page_ocr(pil_img: Image.Image) -> str:
+    image_data_uri = image_to_base64_data_uri(pil_img)
     payload = {
         "messages": [
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": "<|grounding|>Convert the document to markdown with layout preservation."},
-                    {"type": "image_url", "image_url": {"url": b64_image}}
-                ]
+                    {"type": "image_url", "image_url": {"url": image_data_uri}},
+                    {"type": "text", "text": "<|grounding|>Convert the document to markdown."},
+                ],
             }
         ],
         "temperature": 0.0,
-        "max_tokens": 4096
+        "max_tokens": OCR_MAX_TOKENS,
     }
-    
-    try:
-        response = requests.post(DEEPSEEK_OCR_URL, json=payload, timeout=600)
-        response.raise_for_status()
-        print(response.json())
-        # print(response.text)
-        return response.json()["choices"][0]["message"]["content"]
-    except Exception as e:
-        return f"\n> **OCR Error for page:** {str(e)}\n"
+    response = requests.post(DEEPSEEK_OCR_URL, json=payload, timeout=OCR_TIMEOUT)
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]["content"]
 
-def run_gemma3_summarizer(ocr_markdown):
-    """Flow-preserving summarizer using Gemma 3 4B-IT."""
+
+def summarize_with_gemma(ocr_markdown: str) -> str:
     system_prompt = (
         "You are an expert AI research scientist and technical communicator. "
         "Your task is to transform raw paper OCR text into a high-quality Project Page summary. "
@@ -62,7 +93,7 @@ def run_gemma3_summarizer(ocr_markdown):
         "Incorporate every single visual element, benchmark table, and mathematical formulation "
         "at the exact point in the narrative where it appears in the original paper."
     )
-    
+
     user_prompt = f"""
 Transform the raw OCR text below into a structured, comprehensive **Project Page Summary** that faithfully follows the original paper's progression from start to finish.
 
@@ -71,7 +102,7 @@ Transform the raw OCR text below into a structured, comprehensive **Project Page
 ### CORE INSTRUCTIONS FOR NARRATIVE & CONTENT PRESERVATION:
 
 1. **Maintain Original Flow & Structure**:
-   - Follow the paper section by section (e.g., Introduction ➔ Related Work/Background ➔ Method ➔ Experiments/Results ➔ Discussion/Conclusion).
+   - Follow the paper section by section (e.g., Introduction -> Related Work/Background -> Method -> Experiments/Results -> Discussion/Conclusion).
    - Do NOT restructure the paper into generic summary bullet points. Keep the exact logical sequence of the authors' argument.
 
 2. **Inline Figure & Visual Integration**:
@@ -79,7 +110,7 @@ Transform the raw OCR text below into a structured, comprehensive **Project Page
    - Use standard image markdown syntax or callouts: `![Figure X: Title](Detailed description of the diagram and architecture)`.
 
 3. **In-Place Tables & Benchmark Preservation**:
-   - **Do NOT omit, merge, or drop any data tables.** 
+   - **Do NOT omit, merge, or drop any data tables.**
    - Render every experimental table, baseline comparison, and ablation study directly as a clean **Markdown Table** at its exact position in the results section.
    - Preserve exact numerical metrics, baseline models, dataset details, and bolded top-performing values.
    - Follow each table with a concise summary of the key insights demonstrated by those specific numbers.
@@ -96,67 +127,42 @@ RAW PAPER OCR MARKDOWN:
     payload = {
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
+            {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.2,
-        "max_tokens": 4096
+        "max_tokens": GEMMA_MAX_TOKENS,
     }
+    response = requests.post(GEMMA_SERVER_URL, json=payload, timeout=GEMMA_TIMEOUT)
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]["content"]
 
+
+@app.post("/summarize")
+async def summarize(file: UploadFile = File(...)):
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported.")
+
+    pdf_bytes = await file.read()
     try:
-        response = requests.post(GEMMA3_SERVER_URL, json=payload, timeout=600)
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
-    except Exception as e:
-        return f"**Gemma 3 Processing Error:** {str(e)}"
+        images = pdf_to_images(pdf_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to read PDF: {exc}")
 
-def process_paper_pipeline(pdf_file, progress=gr.Progress()):
-    if pdf_file is None:
-        return [], "", "Please upload a PDF paper."
-    
-    progress(0.1, desc="Extracting PDF page images...")
-    images = pdf_to_images(pdf_file.name)
-    
+    if not images:
+        raise HTTPException(status_code=400, detail="PDF contains no pages.")
+
     full_ocr_markdown = ""
-    for idx, img in enumerate(images):
-        progress((0.1 + 0.6 * ((idx + 1) / len(images))), desc=f"OCR processing page {idx + 1}/{len(images)}...")
-        page_md = process_page_ocr(img)
-        full_ocr_markdown += f"\n\n<!-- Page {idx + 1} -->\n" + page_md
-    
-    progress(0.8, desc="Generating Project Page with Gemma 3...")
-    project_page_summary = run_gemma3_summarizer(full_ocr_markdown)
-    
-    progress(1.0, desc="Complete!")
-    return images, full_ocr_markdown, project_page_summary
+    page_images = []
+    for idx, image in enumerate(images, start=1):
+        page_md = process_page_ocr(image)
+        page_images.append(image_to_base64_data_uri(image))
+        full_ocr_markdown += f"\n\n<!-- Page {idx} -->\n" + page_md
 
+    summary = summarize_with_gemma(full_ocr_markdown)
 
-# Gradio Layout
-with gr.Blocks(title="Paper to Project Page Converter") as demo:
-    gr.Markdown("# 📄 Paper-to-Markdown & Project Page Generator")
-    gr.Markdown("Pipeline: **DeepSeek-OCR-2 (llama.cpp:8080)** ➔ **Gemma 3 4B-IT (llama.cpp:8081)**")
-    
-    with gr.Row():
-        with gr.Column(scale=1):
-            pdf_input = gr.File(label="Upload Research Paper (PDF)", file_types=[".pdf"])
-            submit_btn = gr.Button("Process Paper", variant="primary")
-            gallery_output = gr.Gallery(label="Extracted Page Images", columns=2, height="auto")
-            
-        with gr.Column(scale=2):
-            with gr.Tabs():
-                with gr.TabItem("🚀 Flow-Preserving Project Page Summary"):
-                    project_page_output = gr.Markdown(label="Generated Summary")
-                
-                with gr.TabItem("📝 Raw OCR Markdown"):
-                    raw_ocr_output = gr.Code(language="markdown", label="OCR Text")
-
-    submit_btn.click(
-        fn=process_paper_pipeline,
-        inputs=[pdf_input],
-        outputs=[gallery_output, raw_ocr_output, project_page_output]
-    )
-
-if __name__ == "__main__":
-    demo.queue().launch(
-        server_name="0.0.0.0", 
-        server_port=7860, 
-        theme=gr.themes.Soft()
-    )
+    return {
+        "pages": len(images),
+        "page_images": page_images,
+        "ocr_markdown": full_ocr_markdown,
+        "summary": summary,
+    }
