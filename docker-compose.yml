@@ -19,7 +19,8 @@ services:
       --temp 0
       --no-warmup
       --flash-attn off
-      --timeout 600
+      --parallel 1
+      --timeout 900
     deploy:
       resources:
         reservations:
@@ -43,7 +44,35 @@ services:
       -c 16384
       -ngl 99
       --temp 0.2
-      --timeout 600
+      --flash-attn auto
+      --parallel 4
+      --timeout 900
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  reranker:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    container_name: bge-reranker-server
+    restart: unless-stopped
+    ports:
+      - "8082:8080"
+    volumes:
+      - ./models:/models:ro
+    command: >
+      -m /models/reranker/bge-reranker-v2-gemma.Q8_0.gguf
+      --reranking
+      --host 0.0.0.0
+      --port 8080
+      -c 4096
+      -ngl 0
+      -t 12
+      --parallel 2
+      --timeout 900
     deploy:
       resources:
         reservations:
@@ -59,9 +88,15 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
+    volumes:
+      - ./outputs:/outputs
     environment:
       DEEPSEEK_OCR_BASE_URL: http://deepseek:8080
       GEMMA_BASE_URL: http://gemma:8080
+      RERANKER_BASE_URL: http://reranker:8080
+      OUTPUT_DIR: /outputs
+      STATIC_URL_PREFIX: /paper-assets
     depends_on:
       - deepseek
       - gemma
+      - reranker

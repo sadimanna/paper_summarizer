@@ -15,6 +15,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py entrypoint.sh ./
+COPY recovery/ ./recovery/
 RUN chmod +x entrypoint.sh
 
 EXPOSE 8000
