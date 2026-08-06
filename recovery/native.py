@@ -52,6 +52,49 @@ def _intersect_area(a, b) -> float:
     return ow * oh
 
 
+def _union_intersect_area(node_box, asset_boxes) -> float:
+    """Union area of the intersections of ``asset_boxes`` with ``node_box``.
+
+    Unlike summing the per-box intersections, this does not double-count
+    regions covered by more than one asset box (e.g. a merged paragraph that
+    spans several horizontally-placed figures).
+    """
+    rects = []
+    for box in asset_boxes:
+        inter = _intersect_area(node_box, box)
+        if inter > 0:
+            rects.append(
+                (
+                    max(node_box[0], box[0]),
+                    max(node_box[1], box[1]),
+                    min(node_box[2], box[2]),
+                    min(node_box[3], box[3]),
+                )
+            )
+    if not rects:
+        return 0.0
+    xs = sorted({r[0] for r in rects} | {r[2] for r in rects})
+    total = 0.0
+    for i in range(len(xs) - 1):
+        x0, x1 = xs[i], xs[i + 1]
+        if x1 <= x0:
+            continue
+        ys = sorted((r[1], r[3]) for r in rects if r[0] <= x0 and x1 <= r[2])
+        if not ys:
+            continue
+        covered_y = 0.0
+        cur_y0, cur_y1 = ys[0]
+        for y0, y1 in ys[1:]:
+            if y0 <= cur_y1:
+                cur_y1 = max(cur_y1, y1)
+            else:
+                covered_y += cur_y1 - cur_y0
+                cur_y0, cur_y1 = y0, y1
+        covered_y += cur_y1 - cur_y0
+        total += (x1 - x0) * covered_y
+    return total
+
+
 def normalize_block_text(raw: str) -> str:
     """Clean a raw PyMuPDF text block into a single normalized paragraph."""
     text = _HYPHEN_JOIN_RE.sub(r"\1", raw)
@@ -102,7 +145,10 @@ def filter_native_paragraphs(
     already captures the figure/table content.
 
     A native paragraph is kept unless at least ``overlap_frac`` of its bbox area
-    is covered by a DeepSeek figure/table bbox on the *same page*.
+    is covered by the *union* of the DeepSeek figure/table bboxes on the *same
+    page*. Using the union (rather than any single box) handles paragraphs that
+    were merged across several horizontally-placed figures, where each asset box
+    alone covers only a small fraction of the paragraph bbox.
 
     Coordinates are reconciled per page: ``nodes`` bboxes are in PDF points, the
     DeepSeek ``ocr_asset_boxes`` are in the normalized 0..999 grid, and
@@ -123,23 +169,24 @@ def filter_native_paragraphs(
         if nat_area <= 0:
             kept.append(node)
             continue
-        overlapping_any = False
+        asset_pts = []
         for _label, ocr_box in ocr_asset_boxes.get(node.page, []):
             if len(ocr_box) < 4:
                 continue
-            ocr_pts = (
-                ocr_box[0] / 999.0 * w,
-                ocr_box[1] / 999.0 * h,
-                ocr_box[2] / 999.0 * w,
-                ocr_box[3] / 999.0 * h,
+            ocr_pts = _clamp_box(
+                (
+                    ocr_box[0] / 999.0 * w,
+                    ocr_box[1] / 999.0 * h,
+                    ocr_box[2] / 999.0 * w,
+                    ocr_box[3] / 999.0 * h,
+                ),
+                w,
+                h,
             )
-            ocr_pts = _clamp_box(ocr_pts, w, h)
-            inter = _intersect_area(clamped, ocr_pts)
-            if nat_area > 0 and inter / nat_area >= overlap_frac:
-                overlapping_any = True
-                break
-        if not overlapping_any:
-            kept.append(node)
+            asset_pts.append(ocr_pts)
+        if nat_area > 0 and _union_intersect_area(clamped, asset_pts) / nat_area >= overlap_frac:
+            continue
+        kept.append(node)
     return kept
 
 
